@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Packet Defender — Web Hosting Demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: #0d1117;
+      color: #f0f6fc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 14px;
+    }
+
+    .header h1 {
+      font-size: 1.6rem;
+      color: #facc15;
+      letter-spacing: 1px;
+    }
+
+    .header p {
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-top: 4px;
+    }
+
+    .scoreboard {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 420px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      padding: 10px 18px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      font-weight: bold;
+      font-size: 0.95rem;
+    }
+
+    .scoreboard span {
+      color: #facc15;
+    }
+
+    .game-container {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      background: #090d12;
+      border: 2px solid #facc15;
+      border-radius: 12px;
+      box-shadow: 0 0 25px rgba(250, 204, 21, 0.15);
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 17, 23, 0.88);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .overlay h2 {
+      font-size: 1.5rem;
+      color: #facc15;
+      margin-bottom: 8px;
+    }
+
+    .overlay p {
+      font-size: 0.9rem;
+      color: #c9d1d9;
+      margin-bottom: 18px;
+      line-height: 1.5;
+    }
+
+    button {
+      background: #facc15;
+      color: #0d1117;
+      border: none;
+      padding: 12px 28px;
+      font-size: 1rem;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 0.15s, background 0.15s;
+    }
+
+    button:hover {
+      background: #fde047;
+      transform: scale(1.04);
+    }
+
+    .controls-hint {
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: #8b949e;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>⚡ PACKET DEFENDER</h1>
+    <p>Tangkap Paket Aman (Hijau) • Hindari Malware (Merah)</p>
+  </div>
+
+  <div class="scoreboard">
+    <div>Skor: <span id="score">0</span></div>
+    <div>Level: <span id="level">1</span></div>
+    <div>Rekor: <span id="highScore">0</span></div>
+  </div>
+
+  <div class="game-container">
+    <canvas id="gameCanvas" width="420" height="520"></canvas>
+
+    <div class="overlay" id="overlay">
+      <h2 id="overlayTitle">SIAP BERTAHAN?</h2>
+      <p id="overlayDesc">
+        Gunakan tombol panah <b>Kiri / Kanan</b> (atau sentuh & geser layar) untuk menggerakkan Firewall.
+      </p>
+      <button id="startBtn">MULAI GAME</button>
+    </div>
+  </div>
+
+  <div class="controls-hint">
+    Hosted on Netlify • Static HTML5 Canvas Game
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const levelEl = document.getElementById('level');
+    const highScoreEl = document.getElementById('highScore');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayDesc = document.getElementById('overlayDesc');
+    const startBtn = document.getElementById('startBtn');
+
+    let highScore = localStorage.getItem('packetHighScore') || 0;
+    highScoreEl.textContent = highScore;
+
+    let isRunning = false;
+    let score = 0;
+    let level = 1;
+    let items = [];
+    let spawnTimer = 0;
+    let animationId;
+
+    const player = {
+      width: 76,
+      height: 16,
+      x: canvas.width / 2 - 38,
+      y: canvas.height - 34,
+      speed: 7,
+      dx: 0
+    };
+
+    // Kontrol Keyboard
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') player.dx = -player.speed;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') player.dx = player.speed;
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(e.key)) {
+        player.dx = 0;
+      }
+    });
+
+    // Kontrol Sentuh / Mouse (untuk HP & Laptop)
+    canvas.addEventListener('pointermove', (e) => {
+      if (!isRunning) return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const pointerX = (e.clientX - rect.left) * scaleX;
+      player.x = pointerX - player.width / 2;
+      clampPlayer();
+    });
+
+    function clampPlayer() {
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+    }
+
+    function spawnItem() {
+      const isMalware = Math.random() < Math.min(0.28 + level * 0.03, 0.55);
+      const size = 22;
+      items.push({
+        x: Math.random() * (canvas.width - size),
+        y: -size,
+        size: size,
+        speed: 2.6 + level * 0.45 + Math.random() * 1.2,
+        type: isMalware ? 'malware' : 'packet'
+      });
+    }
+
+    function resetGame() {
+      score = 0;
+      level = 1;
+      items = [];
+      spawnTimer = 0;
+      player.x = canvas.width / 2 - player.width / 2;
+      scoreEl.textContent = score;
+      levelEl.textContent = level;
+    }
+
+    function gameOver() {
+      isRunning = false;
+      cancelAnimationFrame(animationId);
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('packetHighScore', highScore);
+        highScoreEl.textContent = highScore;
+      }
+      overlayTitle.textContent = 'SYSTEM BREACHED!';
+      overlayDesc.innerHTML = `Malware menembus pertahanan.<br>Skor Akhir Kamu: <b>${score}</b>`;
+      startBtn.textContent = 'MAIN LAGI';
+      overlay.style.display = 'flex';
+    }
+
+    function update() {
+      if (!isRunning) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Gambar Grid Latar Belakang
+      ctx.strokeStyle = '#161b22';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 30) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 30) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      // Gerakkan Player (Firewall)
+      player.x += player.dx;
+      clampPlayer();
+
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.roundRect(player.x, player.y, player.width, player.height, 6);
+      ctx.fill();
+
+      // Munculkan Paket / Malware
+      spawnTimer++;
+      const spawnRate = Math.max(22, 52 - level * 3);
+      if (spawnTimer >= spawnRate) {
+        spawnItem();
+        spawnTimer = 0;
+      }
+
+      // Update & Gambar Setiap Objek
+      for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        item.y += item.speed;
+
+        ctx.fillStyle = item.type === 'packet' ? '#22c55e' : '#ef4444';
+        ctx.beginPath();
+        ctx.roundRect(item.x, item.y, item.size, item.size, 5);
+        ctx.fill();
+
+        // Label teks kecil di dalam kotak
+        ctx.fillStyle = '#090d12';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(item.type === 'packet' ? 'OK' : 'X', item.x + item.size / 2, item.y + 15);
+
+        // Deteksi Tabrakan dengan Firewall
+        const hit =
+          item.x < player.x + player.width &&
+          item.x + item.size > player.x &&
+          item.y < player.y + player.height &&
+          item.y + item.size > player.y;
+
+        if (hit) {
+          if (item.type === 'packet') {
+            score += 10;
+            level = Math.floor(score / 50) + 1;
+            scoreEl.textContent = score;
+            levelEl.textContent = level;
+            items.splice(i, 1);
+          } else {
+            gameOver();
+            return;
+          }
+        } else if (item.y > canvas.height) {
+          items.splice(i, 1);
+        }
+      }
+
+      animationId = requestAnimationFrame(update);
+    }
+
+    startBtn.addEventListener('click', () => {
+      resetGame();
+      overlay.style.display = 'none';
+      isRunning = true;
+      update();
+    });
+  </script>
+</body>
+</html>
